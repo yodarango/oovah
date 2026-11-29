@@ -42,7 +42,7 @@ function babelPluginAddDataPath() {
 }
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     react({
       babel: {
@@ -66,6 +66,8 @@ export default defineConfig({
     },
   },
   server: {
+    port: 5012,
+    strictPort: true,
     proxy: {
       // Proxy API requests to the Go backend in development
       "/api": {
@@ -74,4 +76,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));
