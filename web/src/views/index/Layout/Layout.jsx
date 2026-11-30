@@ -1,9 +1,8 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { TextArea, Switch, Button, Loading } from "@ds";
-import { usePost } from "@utils";
+import { getInitialQuestionText, usePost } from "@utils";
 import { useAppContext } from "../../context/appContextProvider";
-import { Layout as TranslationResult } from "../../translate/Layout/Layout";
 import {
   API_POST_TRANSLATE,
   API_GET_CONVERSATION,
@@ -19,6 +18,12 @@ const LANGUAGES = [
   { code: "Italian", flag: "🇮🇹", name: "Italian" },
   { code: "German", flag: "🇩🇪", name: "German" },
   { code: "Greek", flag: "🇬🇷", name: "Greek" },
+];
+
+const TRANSLATING_MESSAGES = [
+  "Translating…", "Traduciendo…", "Traduction en cours…", "Übersetzung läuft…",
+  "Traduzione in corso…", "Μετάφραση…", "Перевод…", "جارٍ الترجمة…",
+  "מתרגם…", "अनुवाद हो रहा है…", "翻訳中…", "翻译中…", "번역 중…",
 ];
 
 const getFlag = (code) =>
@@ -131,7 +136,9 @@ export const Layout = () => {
   const [searchTotal, setSearchTotal] = useState(0);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState(null);
-  const [translationResult, setTranslationResult] = useState(null);
+  const [translationResults, setTranslationResults] = useState([]);
+  const [pendingTranslation, setPendingTranslation] = useState(null);
+  const [translatingMessageIndex, setTranslatingMessageIndex] = useState(0);
 
   const updateLatestMessage = (updates) => {
     setMessages((prev) => {
@@ -196,6 +203,7 @@ export const Layout = () => {
   const { post, loading, error } = usePost({
     url: API_POST_TRANSLATE,
     callback: (data, request) => {
+      if (!request.isQuestion) setPendingTranslation(null);
       if (!data || !data.translation) return;
       if (request.isQuestion) {
         const parsed = parseQuestionResponse(data.translation);
@@ -214,16 +222,17 @@ export const Layout = () => {
       } else {
         updateLatestMessage({ translation: data.translation });
         if (data.conversationId) {
-          setTranslationResult({
+          const result = {
             id: data.conversationId,
             type: "translation",
             source: request.source,
             target: request.target,
-            messages: [
-              { role: "user", content: request.text },
-              { role: "assistant", content: data.translation },
-            ],
-          });
+            first_user_message: request.text,
+            first_assistant_message: data.translation,
+          };
+          setTranslationResults((previous) =>
+            request.fromResultCard ? [result, ...previous] : [result],
+          );
         }
       }
 
@@ -238,8 +247,23 @@ export const Layout = () => {
   }, [text]);
 
   useEffect(() => {
+    if (!pendingTranslation) return;
+    const timer = setInterval(() => {
+      setTranslatingMessageIndex((previous) => {
+        const offset = 1 + Math.floor(Math.random() * (TRANSLATING_MESSAGES.length - 1));
+        return (previous + offset) % TRANSLATING_MESSAGES.length;
+      });
+    }, 500);
+    return () => clearInterval(timer);
+  }, [pendingTranslation]);
+
+  useEffect(() => {
     if (error) {
       showErrorToast(error);
+      if (pendingTranslation && !pendingTranslation.fromResultCard) {
+        setText(pendingTranslation.first_user_message);
+      }
+      setPendingTranslation(null);
       setMessages((prev) => {
         if (prev.length === 0 || !prev[0].loading) return prev;
         const updated = [...prev];
@@ -363,6 +387,16 @@ export const Layout = () => {
       return;
     }
     handleTarget(lang);
+    if (!isQuestion) {
+      setTranslatingMessageIndex(0);
+      setPendingTranslation({
+        type: "translation",
+        source,
+        target: lang,
+        first_user_message: text,
+        pending: true,
+      });
+    }
     setMessages((prev) => [
       {
         userText: text,
@@ -384,6 +418,47 @@ export const Layout = () => {
     });
   };
 
+  const handleTranslateResult = (conversation, language) => {
+    if (loading || conversationLoading) return;
+    setTranslatingMessageIndex(0);
+    setPendingTranslation({
+      type: "translation",
+      source: conversation.source,
+      target: language,
+      first_user_message: conversation.first_user_message,
+      pending: true,
+      fromResultCard: true,
+    });
+    post({
+      source: conversation.source,
+      target: language,
+      text: conversation.first_user_message,
+      responseIn: conversation.target,
+      isQuestion: false,
+      conversationId: 0,
+      fromResultCard: true,
+    });
+  };
+
+  const handleChatAboutResult = (conversation) => {
+    handleSource(conversation.target);
+    setResponseIn(conversation.target);
+    handleIsQuestion(true);
+    savePrefs({ responseIn: conversation.target });
+    setText(getInitialQuestionText(
+      conversation.target,
+      conversation.first_user_message,
+      conversation.first_assistant_message,
+    ));
+    requestAnimationFrame(() => {
+      const input = document.getElementById("translation-input");
+      if (input) {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+    });
+  };
+
   const trimmedText = text.trim();
   // True from the moment the user types until the matching history search
   // resolves: covers both the debounce window and the in-flight request.
@@ -392,7 +467,7 @@ export const Layout = () => {
 
   return (
     <div className='translate-layout-56yl'>
-      {loading && (
+      {loading && isQuestion && (
         <div className='translate-layout-56yl__loading-overlay'>
           <Loading size={80} color='var(--dr-delta)' />
         </div>
@@ -400,7 +475,7 @@ export const Layout = () => {
       <div className='translate-layout-56yl__container'>
         <section className='translate-layout-56yl__body'>
           <div className='translate-layout-56yl__left'>
-            {!(loading || conversationLoading) && (
+            {!(conversationLoading || (loading && isQuestion)) && (
               <div className='translate-language-selector'>
                 <p className='translate-language-selector__label'>
                   {isQuestion ? "ASK ABOUT" : "From"}
@@ -417,6 +492,7 @@ export const Layout = () => {
                           : ""
                       }`}
                       onClick={() => handleSource(lang.code)}
+                      disabled={loading || conversationLoading}
                       title={lang.name}
                     >
                       <span className='translate-language-selector__flag-emoji'>
@@ -433,6 +509,7 @@ export const Layout = () => {
 
             <div className='translate-layout-56yl__section mb-4'>
               <TextArea
+                id='translation-input'
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 placeholder='Type or paste text to translate...'
@@ -451,7 +528,7 @@ export const Layout = () => {
               />
             </div>
 
-            {!isQuestion && !(loading || conversationLoading) && (
+            {!isQuestion && !conversationLoading && (
               <div className='translate-language-selector mb-4'>
                 <p className='translate-language-selector__label'>
                   Translate to
@@ -467,6 +544,7 @@ export const Layout = () => {
                           : ""
                       }`}
                       onClick={() => handleTranslateTo(lang.code)}
+                      disabled={loading || conversationLoading}
                       title={lang.name}
                     >
                       <span className='translate-language-selector__flag-emoji'>
@@ -507,8 +585,47 @@ export const Layout = () => {
             )}
           </div>
 
-          {translationResult && !isQuestion && (
-            <TranslationResult key={translationResult.id} result={translationResult} />
+          {(pendingTranslation || translationResults.length > 0) && !isQuestion && (
+            <ul className='translate-layout-56yl__search-list'>
+              {[...(pendingTranslation ? [pendingTranslation] : []), ...translationResults].map((conversation) => (
+                <li className='translate-layout-56yl__search-item translate-layout-56yl__result-card' key={conversation.id || "pending"} aria-busy={conversation.pending || undefined}>
+                  <button
+                    type='button'
+                    className='translate-layout-56yl__result-link'
+                    onClick={() => handleResultClick(conversation)}
+                    disabled={loading || conversationLoading || conversation.pending}
+                    aria-label={`Open translation of ${conversation.first_user_message}`}
+                  >
+                    {renderTranslationPreview(conversation, conversation.pending ? TRANSLATING_MESSAGES[translatingMessageIndex] : undefined)}
+                  </button>
+                  <div className='translate-layout-56yl__result-actions'>
+                    {LANGUAGES.filter((lang) => lang.code !== conversation.source && lang.code !== conversation.target).map((lang) => (
+                      <button
+                        key={lang.code}
+                        type='button'
+                        className='translate-layout-56yl__result-action'
+                        onClick={() => handleTranslateResult(conversation, lang.code)}
+                        disabled={loading || conversationLoading || conversation.pending}
+                        title={`Translate to ${lang.name}`}
+                        aria-label={`Translate to ${lang.name}`}
+                      >
+                        {lang.flag}
+                      </button>
+                    ))}
+                    <button
+                      type='button'
+                      className='translate-layout-56yl__result-action'
+                      onClick={() => handleChatAboutResult(conversation)}
+                      disabled={loading || conversationLoading || conversation.pending}
+                      title='Chat about the word'
+                      aria-label='Chat about the word'
+                    >
+                      <ion-icon name='chatbubble-ellipses-outline' aria-hidden='true'></ion-icon>
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
 
           {trimmedText && (
@@ -542,11 +659,12 @@ export const Layout = () => {
                     <li
                       key={conversation.id}
                       className='translate-layout-56yl__search-item'
-                      onClick={() => handleResultClick(conversation)}
+                      onClick={() => { if (!loading && !conversationLoading) handleResultClick(conversation); }}
                       role='button'
-                      tabIndex={0}
+                      aria-disabled={loading || conversationLoading}
+                      tabIndex={loading || conversationLoading ? -1 : 0}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
+                        if (!loading && !conversationLoading && (e.key === "Enter" || e.key === " ")) {
                           handleResultClick(conversation);
                         }
                       }}
@@ -559,22 +677,7 @@ export const Layout = () => {
                           {conversation.first_user_message || "No question"}
                         </p>
                       ) : (
-                        <div className='translate-layout-56yl__search-preview'>
-                          <p className='translate-layout-56yl__search-preview-row'>
-                            <span className='translate-layout-56yl__search-flag'>
-                              {getFlag(conversation.source)}
-                            </span>
-                            {conversation.first_user_message ||
-                              "No source text"}
-                          </p>
-                          <p className='translate-layout-56yl__search-preview-row'>
-                            <span className='translate-layout-56yl__search-flag'>
-                              {getFlag(conversation.target)}
-                            </span>
-                            {conversation.first_assistant_message ||
-                              "No translation"}
-                          </p>
-                        </div>
+                        renderTranslationPreview(conversation)
                       )}
                     </li>
                   ))}
@@ -638,3 +741,20 @@ export const Layout = () => {
     </div>
   );
 };
+
+const renderTranslationPreview = (conversation, pendingText) => (
+  <div className='translate-layout-56yl__search-preview'>
+    <p className='translate-layout-56yl__search-preview-row'>
+      <span className='translate-layout-56yl__search-flag'>
+        {getFlag(conversation.source)}
+      </span>
+      {conversation.first_user_message || "No source text"}
+    </p>
+    <p className='translate-layout-56yl__search-preview-row'>
+      <span className='translate-layout-56yl__search-flag'>
+        {getFlag(conversation.target)}
+      </span>
+      {pendingText || conversation.first_assistant_message || "No translation"}
+    </p>
+  </div>
+);

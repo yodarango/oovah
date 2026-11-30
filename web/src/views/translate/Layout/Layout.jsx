@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { Button, Modal, TextArea } from "@ds";
-import { usePost } from "@utils";
+import { getInitialQuestionText, usePost } from "@utils";
 import { useAppContext } from "../../context/appContextProvider";
 import { API_GET_CONVERSATION, API_POST_GRAMMAR, API_POST_TRANSLATE } from "@constants";
 
@@ -15,22 +15,6 @@ const LANGUAGES = [
   { code: "German", flag: "🇩🇪", name: "German" },
   { code: "Greek", flag: "🇬🇷", name: "Greek" },
 ];
-
-const getInitialQuestionText = (targetLanguage, sourceText, translatedText) => {
-  switch (targetLanguage) {
-    case "Spanish":
-      return `Sobre la palabra "${sourceText}" que se traduce como "${translatedText}" al español. `;
-    case "Italian":
-      return `Sulla parola "${sourceText}" che si traduce come "${translatedText}" in italiano. `;
-    case "German":
-      return `Zum Wort "${sourceText}", das als "${translatedText}" ins Deutsche übersetzt wird. `;
-    case "Greek":
-      return `Σχετικά με τη λέξη "${sourceText}" που μεταφράζεται ως "${translatedText}" στα ελληνικά. `;
-    case "English":
-    default:
-      return `About the word "${sourceText}" which translates as "${translatedText}" into English. `;
-  }
-};
 
 // The existing project does not use runtime prop types for view components.
 // eslint-disable-next-line react/prop-types
