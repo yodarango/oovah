@@ -223,7 +223,7 @@ func (t *TranslationService) Translate(sourceLang, targetLang, text, responseIn 
 	resp, err := t.client.CreateChatCompletion(
 		context.Background(),
 		openai.ChatCompletionRequest{
-			Model:    openai.GPT4oMini,
+			Model:    "gpt-6-luna",
 			Messages: messages,
 		},
 	)
